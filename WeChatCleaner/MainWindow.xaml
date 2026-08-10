@@ -1,12 +1,509 @@
-﻿<Window x:Class="WeChatCleaner.MainWindow"
+<Window x:Class="WeChatCleaner.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:WeChatCleaner"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        xmlns:vm="clr-namespace:WeChatCleaner.ViewModels"
+        xmlns:conv="clr-namespace:WeChatCleaner.Converters"
+        xmlns:models="clr-namespace:WeChatCleaner.Models"
+        Title="WeChatCleaner — 微信重复文件清理工具"
+        MinWidth="900" MinHeight="600"
+        Width="1200" Height="780"
+        WindowStartupLocation="CenterScreen"
+        Icon="/Resources/icon.ico">
 
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Resources/Styles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Converter instances -->
+            <conv:StatusToColorConverter   x:Key="StatusToColor"/>
+            <conv:StatusToBgConverter      x:Key="StatusToBg"/>
+            <conv:FileSizeConverter        x:Key="FileSize"/>
+            <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
+            <conv:InvertBoolToVisibilityConverter x:Key="InvBoolToVis"/>
+            <conv:IntToBoolConverter       x:Key="IntToBool"/>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Window.Background>
+        <SolidColorBrush Color="#1A1D2E"/>
+    </Window.Background>
+
+    <!-- Custom Title Bar + Content -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>   <!-- Title bar -->
+            <RowDefinition Height="*"/>    <!-- Content -->
+        </Grid.RowDefinitions>
+
+        <!-- ══════════════════════════════════════════════════════════
+             Custom Title Bar
+        ══════════════════════════════════════════════════════════ -->
+        <Border Grid.Row="0"
+                Background="#13152A"
+                MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <Grid Margin="16,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- App Icon -->
+                    <Image Source="/Resources/icon.ico" Width="22" Height="22" Margin="0,0,10,0"/>
+                    <TextBlock Text="WeChatCleaner"
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="14" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text=" — 微信重复文件清理工具"
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="13"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Window Controls -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="MinBtn" Content="⎯" Width="46" Height="48"
+                            Style="{StaticResource BaseButtonStyle}"
+                            Background="Transparent"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            FontSize="12" Padding="0"
+                            Click="MinBtn_Click"/>
+                    <Button x:Name="MaxBtn" Content="□" Width="46" Height="48"
+                            Style="{StaticResource BaseButtonStyle}"
+                            Background="Transparent"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            FontSize="12" Padding="0"
+                            Click="MaxBtn_Click"/>
+                    <Button x:Name="CloseBtn" Content="✕" Width="46" Height="48"
+                            Background="Transparent"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            FontSize="12" Padding="0"
+                            Click="CloseBtn_Click">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="#C42B1C"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ══════════════════════════════════════════════════════════
+             Main Content
+        ══════════════════════════════════════════════════════════ -->
+        <Grid Grid.Row="1" Margin="20,16,20,20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>  <!-- Scan Panel -->
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>  <!-- Stats Bar -->
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="*"/>     <!-- File List -->
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>  <!-- Bottom Bar -->
+            </Grid.RowDefinitions>
+
+            <!-- ── 扫描面板 ────────────────────────────────────── -->
+            <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="18,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="📂 扫描路径"
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" Margin="0,0,12,0"/>
+
+                    <TextBox Grid.Column="1"
+                             x:Name="PathTextBox"
+                             Text="{Binding ScanPath, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             IsReadOnly="False"
+                             VerticalAlignment="Center"/>
+
+                    <Button Grid.Column="2"
+                            Content="浏览"
+                            Style="{StaticResource OutlineButtonStyle}"
+                            Command="{Binding BrowseFolderCommand}"
+                            VerticalAlignment="Center" Width="72"/>
+
+                    <Button Grid.Column="4"
+                            Content="▶ 开始扫描"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding StartScanCommand}"
+                            VerticalAlignment="Center" Width="100"
+                            Visibility="{Binding IsNotScanning, Converter={StaticResource BoolToVis}}"/>
+
+                    <Button Grid.Column="4"
+                            Content="■ 停止"
+                            Style="{StaticResource DangerButtonStyle}"
+                            Command="{Binding CancelScanCommand}"
+                            VerticalAlignment="Center" Width="100"
+                            Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}"/>
+
+                    <!-- 快速路径提示 -->
+                    <TextBlock Grid.Column="6"
+                               VerticalAlignment="Center"
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="11"
+                               Foreground="{StaticResource TextMutedBrush}">
+                        <Run Text="💡 通常位于"/>
+                        <Run Text=" Documents\WeChat Files" Foreground="{StaticResource AccentBrush}"/>
+                    </TextBlock>
+                </Grid>
+            </Border>
+
+            <!-- ── 统计信息栏 ───────────────────────────────────── -->
+            <Border Grid.Row="2"
+                    Style="{StaticResource CardBorderStyle}"
+                    Padding="18,10"
+                    Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 重复组数 -->
+                    <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding TotalGroups}"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="22" FontWeight="Bold"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="重复组数"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Rectangle Grid.Column="1" Fill="{StaticResource BorderBrush}" Width="1"/>
+
+                    <!-- 文件总数 -->
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding TotalDuplicateFiles}"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="22" FontWeight="Bold"
+                                   Foreground="{StaticResource WarningBrush}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="涉及文件"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Rectangle Grid.Column="3" Fill="{StaticResource BorderBrush}" Width="1"/>
+
+                    <!-- 可释放空间 -->
+                    <StackPanel Grid.Column="4" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding TotalSavable}"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="22" FontWeight="Bold"
+                                   Foreground="{StaticResource SuccessBrush}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="可释放空间"
+                                   FontFamily="{StaticResource AppFont}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ── 文件列表 ────────────────────────────────────── -->
+            <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 列表标题栏 -->
+                    <Border Grid.Row="0"
+                            Background="#1E2140"
+                            CornerRadius="10,10,0,0"
+                            Padding="16,10">
+                        <TextBlock FontFamily="{StaticResource AppFont}"
+                                   FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Text="重复文件列表  ·  🟢 保留  🔴 重复（建议清理）"/>
+                    </Border>
+
+                    <!-- 空状态提示 -->
+                    <Border Grid.Row="1"
+                            Visibility="{Binding HasResults, Converter={StaticResource InvBoolToVis}}"
+                            VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="🔍" FontSize="48" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                            <TextBlock Text="选择目录并点击「开始扫描」"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="15"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="程序将自动扫描并展示所有重复文件"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="13"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ListView -->
+                    <ListView Grid.Row="1"
+                              x:Name="FileListView"
+                              ItemsSource="{Binding FileItemsView}"
+                              Style="{StaticResource ModernListViewStyle}"
+                              ItemContainerStyle="{StaticResource ModernListViewItemStyle}"
+                              SelectionMode="Extended"
+                              Margin="4,0,4,4"
+                              SelectionChanged="FileListView_SelectionChanged"
+                              Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
+
+                        <ListView.ContextMenu>
+                            <ContextMenu Background="{StaticResource BgCardBrush}"
+                                         BorderBrush="{StaticResource BorderBrush}"
+                                         BorderThickness="1">
+                                <MenuItem Header="📂  打开文件位置"
+                                          FontFamily="{StaticResource AppFont}"
+                                          FontSize="13"
+                                          Foreground="{StaticResource TextPrimaryBrush}"
+                                          Background="Transparent"
+                                          Click="ContextMenu_OpenLocation"/>
+                                <Separator Background="{StaticResource BorderBrush}" Margin="4,2"/>
+                                <MenuItem Header="🟢  保留此文件"
+                                          FontFamily="{StaticResource AppFont}"
+                                          FontSize="13"
+                                          Foreground="{StaticResource KeepFgBrush}"
+                                          Background="Transparent"
+                                          Click="ContextMenu_MarkKeep"/>
+                                <MenuItem Header="🔴  标记为重复"
+                                          FontFamily="{StaticResource AppFont}"
+                                          FontSize="13"
+                                          Foreground="{StaticResource DuplicateFgBrush}"
+                                          Background="Transparent"
+                                          Click="ContextMenu_MarkDuplicate"/>
+                            </ContextMenu>
+                        </ListView.ContextMenu>
+
+                        <ListView.View>
+                            <GridView ColumnHeaderContainerStyle="{StaticResource ModernColumnHeaderStyle}">
+
+                                <!-- 序号 -->
+                                <GridViewColumn Width="60"
+                                                x:Name="ColGroup">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="#组" Tag="GroupIndex"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding GroupIndex}"
+                                                       TextAlignment="Center"
+                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                       FontSize="12"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                                <!-- 状态标签 -->
+                                <GridViewColumn Width="72"
+                                                x:Name="ColStatus">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="状态" Tag="Status"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{Binding Status, Converter={StaticResource StatusToBg}}"
+                                                    CornerRadius="4" Padding="6,2"
+                                                    HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding StatusDisplay}"
+                                                           Foreground="{Binding Status, Converter={StaticResource StatusToColor}}"
+                                                           FontSize="11" FontWeight="SemiBold"
+                                                           TextAlignment="Center"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                                <!-- 文件名 -->
+                                <GridViewColumn Width="200"
+                                                x:Name="ColName">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="文件名" Tag="FileName"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding FileName}"
+                                                       Foreground="{Binding Status, Converter={StaticResource StatusToColor}}"
+                                                       FontSize="13"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding FilePath}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                                <!-- 路径 -->
+                                <GridViewColumn Width="380"
+                                                x:Name="ColPath">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="文件路径" Tag="FilePath"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DirectoryPath}"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="12"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding FilePath}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                                <!-- 大小 -->
+                                <GridViewColumn Width="100"
+                                                x:Name="ColSize">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="大小" Tag="SizeBytes"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding SizeDisplay}"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       FontSize="12" TextAlignment="Right"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                                <!-- 修改时间 -->
+                                <GridViewColumn Width="150"
+                                                x:Name="ColTime">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader Content="修改时间" Tag="LastModified"
+                                                              Click="ColumnHeader_Click"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding LastModifiedDisplay}"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="12"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </Grid>
+            </Border>
+
+            <!-- ── 底部操作栏 ──────────────────────────────────── -->
+            <Border Grid.Row="6" Style="{StaticResource CardBorderStyle}" Padding="16,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左：进度 + 状态 + 选中信息 -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <!-- 进度条 -->
+                        <ProgressBar x:Name="ScanProgressBar"
+                                     Value="{Binding ProgressValue}"
+                                     Maximum="100"
+                                     IsIndeterminate="{Binding IsIndeterminate}"
+                                     Height="5"
+                                     Margin="0,0,0,8"
+                                     Background="#2D3154"
+                                     Foreground="{StaticResource AccentBrush}"
+                                     BorderThickness="0">
+                            <ProgressBar.Template>
+                                <ControlTemplate TargetType="ProgressBar">
+                                    <Grid x:Name="Root">
+                                        <Border x:Name="PART_Track"
+                                                Background="{TemplateBinding Background}"
+                                                CornerRadius="3"/>
+                                        <Border x:Name="PART_Indicator"
+                                                Background="{TemplateBinding Foreground}"
+                                                CornerRadius="3"
+                                                HorizontalAlignment="Left"/>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsIndeterminate" Value="True">
+                                            <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="PART_Track" Property="Background">
+                                                <Setter.Value>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Color="#2D3154" Offset="0"/>
+                                                        <GradientStop Color="#6C63FF" Offset="0.5"/>
+                                                        <GradientStop Color="#2D3154" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ProgressBar.Template>
+                        </ProgressBar>
+
+                        <!-- 状态文字 -->
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding StatusText}"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text=" · "
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="12"
+                                       Visibility="{Binding HasSelectionInfo, Converter={StaticResource BoolToVis}}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding SelectionInfo}"
+                                       FontFamily="{StaticResource AppFont}"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 右：操作按钮 -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="全选重复项"
+                                Style="{StaticResource OutlineButtonStyle}"
+                                Command="{Binding SelectAllDuplicatesCommand}"
+                                Margin="0,0,10,0" Width="100"
+                                IsEnabled="{Binding HasResults}"/>
+                        <Button x:Name="DeleteBtn"
+                                Content="🗑️  移至回收站"
+                                Style="{StaticResource DangerButtonStyle}"
+                                Width="130"
+                                IsEnabled="{Binding HasResults}"
+                                Click="DeleteBtn_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

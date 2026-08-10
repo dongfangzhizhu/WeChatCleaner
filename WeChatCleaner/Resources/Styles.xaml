@@ -190,32 +190,6 @@
         <Setter Property="Background" Value="{StaticResource BgCardBrush}"/>
         <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ProgressBar">
-                    <Grid>
-                        <Border x:Name="PART_Track"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="3"/>
-                        <Border x:Name="PART_Indicator"
-                                Background="{TemplateBinding Foreground}"
-                                CornerRadius="3"
-                                HorizontalAlignment="Left">
-                            <Border.Width>
-                                <MultiBinding>
-                                    <MultiBinding.Converter>
-                                        <local:ProgressWidthConverter xmlns:local="clr-namespace:WeChatCleaner.Converters"/>
-                                    </MultiBinding.Converter>
-                                    <Binding RelativeSource="{RelativeSource TemplatedParent}" Path="Value"/>
-                                    <Binding RelativeSource="{RelativeSource TemplatedParent}" Path="Maximum"/>
-                                    <Binding RelativeSource="{RelativeSource TemplatedParent}" Path="ActualWidth"/>
-                                </MultiBinding>
-                            </Border.Width>
-                        </Border>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
     </Style>
 
     <!-- ============================
@@ -349,8 +323,6 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeSmall}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
-        <Setter Property="TextTransform" Value="Uppercase"/>
-        <Setter Property="LetterSpacing" Value="1"/>
     </Style>
 
     <Style x:Key="StatusTextStyle" TargetType="TextBlock">

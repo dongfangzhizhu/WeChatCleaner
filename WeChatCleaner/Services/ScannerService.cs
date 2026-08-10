@@ -174,7 +174,7 @@ public class ScannerService
         {
             using var sha256 = SHA256.Create();
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
-                FileShare.Read, BufferSize: BlockSize, useAsync: false);
+                FileShare.Read, bufferSize: BlockSize, useAsync: false);
 
             if (partial)
             {
