@@ -48,8 +48,6 @@ public partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasSelectionInfo))]
     private string _selectionInfo = string.Empty;
 
-    public bool HasSelectionInfo => !string.IsNullOrEmpty(SelectionInfo);
-
     [ObservableProperty]
     private int _totalGroups;
 
@@ -62,20 +60,48 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private ScanPhase _currentPhase = ScanPhase.Completed;
 
+    // ─── Checkbox 相关属性 ─────────────────────────────────────────────
+
+    /// <summary>已勾选文件数量</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCheckedItems))]
+    [NotifyPropertyChangedFor(nameof(HasCheckedInfo))]
+    private int _checkedCount;
+
+    /// <summary>已勾选文件总大小（格式化字符串）</summary>
+    [ObservableProperty]
+    private string _checkedSizeDisplay = string.Empty;
+
+    /// <summary>列表头全选 CheckBox 状态（三态）</summary>
+    [ObservableProperty]
+    private bool? _isAllChecked = false;
+
+    private bool _suppressAllCheckedChange = false;
+
+    /// <summary>文件类型过滤器列表</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResults))]
+    private ObservableCollection<FileTypeFilter> _fileTypeFilters = new();
+
+    // ─── Computed ──────────────────────────────────────────────────────
+
     public bool IsNotScanning => !IsScanning;
     public bool HasResults => FileItems.Count > 0;
+    public bool HasSelectionInfo => !string.IsNullOrEmpty(SelectionInfo);
+    public bool HasCheckedItems => CheckedCount > 0;
+    public bool HasCheckedInfo => CheckedCount > 0;
 
-    // ─── 排序状态 ─────────────────────────────────────────────────────
+    // ─── Sort ──────────────────────────────────────────────────────────
     private string _sortColumn = string.Empty;
     private ListSortDirection _sortDirection = ListSortDirection.Ascending;
 
-    // ─── 取消令牌 ─────────────────────────────────────────────────────
+    // ─── Cancel ────────────────────────────────────────────────────────
     private CancellationTokenSource? _scanCts;
 
-    // ─── 选中项（由 View 同步过来）────────────────────────────────────
+    // ─── Selection (ListView highlight) ───────────────────────────────
     private readonly List<FileItem> _selectedItems = new();
 
-    // ─── Constructor ─────────────────────────────────────────────────
+    // ─── Constructor ──────────────────────────────────────────────────
     public MainViewModel()
     {
         FileItemsView = CollectionViewSource.GetDefaultView(FileItems);
@@ -105,22 +131,22 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        // 重置状态
         IsScanning = true;
         ProgressValue = 0;
         ProgressMax = 100;
         IsIndeterminate = false;
         FileItems.Clear();
+        FileTypeFilters.Clear();
         SelectionInfo = string.Empty;
         TotalGroups = 0;
         TotalDuplicateFiles = 0;
         TotalSavable = string.Empty;
         StatusText = "正在初始化...";
+        ResetCheckedStats();
 
         _scanCts?.Cancel();
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
-
         var progress = new Progress<ScanProgress>(OnScanProgress);
 
         try
@@ -148,18 +174,11 @@ public partial class MainViewModel : ObservableObject
     private bool CanStartScan() => !IsScanning;
 
     [RelayCommand]
-    private void CancelScan()
-    {
-        _scanCts?.Cancel();
-    }
+    private void CancelScan() => _scanCts?.Cancel();
 
     [RelayCommand]
     private void SelectAllDuplicates()
-    {
-        // 通知 View 选中所有 Duplicate 项
-        // View 通过事件订阅此 Command 执行后刷新选中状态
-        SelectAllDuplicatesRequested?.Invoke(this, EventArgs.Empty);
-    }
+        => SelectAllDuplicatesRequested?.Invoke(this, EventArgs.Empty);
 
     public event EventHandler? SelectAllDuplicatesRequested;
 
@@ -167,10 +186,7 @@ public partial class MainViewModel : ObservableObject
     private void OpenFileLocation(FileItem? item)
     {
         if (item == null) return;
-        try
-        {
-            FileOperationService.OpenFileLocation(item.FilePath);
-        }
+        try { FileOperationService.OpenFileLocation(item.FilePath); }
         catch (Exception ex)
         {
             MessageBox.Show($"无法打开文件位置：{ex.Message}", "错误",
@@ -178,39 +194,90 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    // ─── Checkbox Commands ─────────────────────────────────────────────
+
+    /// <summary>全勾选</summary>
     [RelayCommand]
-    private void MarkAsKeep(FileItem? item)
+    private void CheckAll()
     {
-        if (item == null) return;
-        item.Status = FileStatus.Keep;
-        OnPropertyChanged(nameof(FileItems));
+        foreach (var item in FileItems) item.IsChecked = true;
+        RefreshCheckedStats();
+        _suppressAllCheckedChange = true;
+        IsAllChecked = true;
+        _suppressAllCheckedChange = false;
     }
 
+    /// <summary>全取消勾选</summary>
     [RelayCommand]
-    private void MarkAsDuplicate(FileItem? item)
+    private void UncheckAll()
     {
-        if (item == null) return;
-        item.Status = FileStatus.Duplicate;
-        OnPropertyChanged(nameof(FileItems));
+        foreach (var item in FileItems) item.IsChecked = false;
+        RefreshCheckedStats();
+        _suppressAllCheckedChange = true;
+        IsAllChecked = false;
+        _suppressAllCheckedChange = false;
     }
+
+    /// <summary>仅勾选状态为"重复"的项</summary>
+    [RelayCommand]
+    private void CheckDuplicatesOnly()
+    {
+        foreach (var item in FileItems)
+            item.IsChecked = item.Status == FileStatus.Duplicate;
+        RefreshCheckedStats();
+        SyncAllCheckedState();
+    }
+
+    /// <summary>按文件类型勾选</summary>
+    [RelayCommand]
+    private void SelectByFileType(FileTypeFilter? filter)
+    {
+        if (filter == null) return;
+        foreach (var item in FileItems)
+        {
+            var ext = string.IsNullOrEmpty(Path.GetExtension(item.FilePath))
+                ? "无扩展名"
+                : Path.GetExtension(item.FilePath).ToLowerInvariant();
+            if (ext == filter.Extension)
+                item.IsChecked = true;
+        }
+        RefreshCheckedStats();
+        SyncAllCheckedState();
+    }
+
+    /// <summary>列表头 CheckBox 变化时全选/全消</summary>
+    partial void OnIsAllCheckedChanged(bool? value)
+    {
+        if (_suppressAllCheckedChange) return;
+        if (value == true) CheckAll();
+        else if (value == false) UncheckAll();
+    }
+
+    /// <summary>单个 FileItem CheckBox 勾选状态变化时调用（从 View 触发）</summary>
+    public void OnFileItemCheckChanged()
+    {
+        RefreshCheckedStats();
+        SyncAllCheckedState();
+    }
+
+    // ─── Mark Status ──────────────────────────────────────────────────
 
     [RelayCommand]
     private void MarkSelectedAsKeep()
     {
-        foreach (var item in _selectedItems)
-            item.Status = FileStatus.Keep;
+        foreach (var item in _selectedItems) item.Status = FileStatus.Keep;
         UpdateSelectionInfo(_selectedItems);
     }
 
     [RelayCommand]
     private void MarkSelectedAsDuplicate()
     {
-        foreach (var item in _selectedItems)
-            item.Status = FileStatus.Duplicate;
+        foreach (var item in _selectedItems) item.Status = FileStatus.Duplicate;
         UpdateSelectionInfo(_selectedItems);
     }
 
-    /// <summary>由 View 在 SelectionChanged 时调用，同步选中项</summary>
+    // ─── Selection (ListView highlight) ───────────────────────────────
+
     public void OnSelectionChanged(IList<FileItem> selected)
     {
         _selectedItems.Clear();
@@ -218,32 +285,33 @@ public partial class MainViewModel : ObservableObject
         UpdateSelectionInfo(selected);
     }
 
+    // ─── Delete ───────────────────────────────────────────────────────
+
     [RelayCommand]
     private async Task DeleteSelectedAsync()
     {
-        if (_selectedItems.Count == 0)
+        var checkedItems = FileItems.Where(f => f.IsChecked).ToList();
+        if (checkedItems.Count == 0)
         {
-            MessageBox.Show("请先选择要清理的文件。", "提示",
+            MessageBox.Show("请先勾选要清理的文件。", "提示",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        var paths = _selectedItems.Select(f => f.FilePath).ToList();
+        var paths = checkedItems.Select(f => f.FilePath).ToList();
         var result = MessageBox.Show(
-            $"确定要将选中的 {paths.Count} 个文件移至回收站吗？\n\n这不会永久删除文件，您可以在回收站中找回。",
+            $"确定要将勾选的 {paths.Count} 个文件移至回收站吗？\n\n这不会永久删除文件，您可以在回收站中找回。",
             "清理确认",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
         if (result != MessageBoxResult.Yes) return;
 
-        // 打开删除进度对话框
-        DeleteProgressRequested?.Invoke(this, new DeleteRequestEventArgs(paths, _selectedItems.ToList()));
+        DeleteProgressRequested?.Invoke(this, new DeleteRequestEventArgs(paths, checkedItems));
     }
 
     public event EventHandler<DeleteRequestEventArgs>? DeleteProgressRequested;
 
-    /// <summary>删除完成后，从列表移除成功删除的项</summary>
     public void OnDeleteCompleted(IEnumerable<FileItem> deletedItems)
     {
         foreach (var item in deletedItems)
@@ -251,12 +319,12 @@ public partial class MainViewModel : ObservableObject
 
         SelectionInfo = string.Empty;
         _selectedItems.Clear();
-
-        // 重新计算统计
+        ResetCheckedStats();
+        RebuildFileTypeFilters();
         RecalcStats();
     }
 
-    // ─── 排序 ─────────────────────────────────────────────────────────
+    // ─── Sort ─────────────────────────────────────────────────────────
 
     public void SortBy(string column)
     {
@@ -271,18 +339,16 @@ public partial class MainViewModel : ObservableObject
             _sortColumn = column;
             _sortDirection = ListSortDirection.Ascending;
         }
-
         FileItemsView.SortDescriptions.Clear();
         FileItemsView.SortDescriptions.Add(new SortDescription(column, _sortDirection));
     }
 
-    // ─── 内部方法 ─────────────────────────────────────────────────────
+    // ─── Internal ─────────────────────────────────────────────────────
 
     private void OnScanProgress(ScanProgress p)
     {
         CurrentPhase = p.Phase;
         StatusText = p.StatusText;
-
         switch (p.Phase)
         {
             case ScanPhase.Counting:
@@ -309,15 +375,14 @@ public partial class MainViewModel : ObservableObject
 
         foreach (var (_, paths) in duplicates)
         {
-            // 保留路径最短的文件（与 Python 策略一致）
             var sorted = paths.OrderBy(p => p.Length).ToList();
-
             for (int i = 0; i < sorted.Count; i++)
             {
                 var status = i == 0 ? FileStatus.Keep : FileStatus.Duplicate;
                 var item = FileItem.FromFileInfo(sorted[i], groupIdx, status);
+                // 默认勾选重复项
+                item.IsChecked = status == FileStatus.Duplicate;
                 FileItems.Add(item);
-
                 if (i > 0) totalSavableBytes += item.SizeBytes;
                 totalFileCount++;
             }
@@ -327,13 +392,63 @@ public partial class MainViewModel : ObservableObject
         TotalGroups = duplicates.Count;
         TotalDuplicateFiles = totalFileCount;
         TotalSavable = FileItem.FormatSize(totalSavableBytes);
-
         ProgressValue = 100;
+
         StatusText = duplicates.Count > 0
             ? $"完成！找到 {duplicates.Count} 组重复，共 {totalFileCount} 个文件，可释放 {TotalSavable}"
             : "扫描完成，未找到重复文件";
 
+        RebuildFileTypeFilters();
+        RefreshCheckedStats();
+        SyncAllCheckedState();
         OnPropertyChanged(nameof(HasResults));
+    }
+
+    private void RebuildFileTypeFilters()
+    {
+        FileTypeFilters.Clear();
+        var groups = FileItems
+            .GroupBy(f =>
+            {
+                var ext = Path.GetExtension(f.FilePath);
+                return string.IsNullOrEmpty(ext) ? "无扩展名" : ext.ToLowerInvariant();
+            })
+            .OrderByDescending(g => g.Count())
+            .Select(g => new FileTypeFilter { Extension = g.Key, Count = g.Count() });
+
+        foreach (var f in groups)
+            FileTypeFilters.Add(f);
+    }
+
+    private void RefreshCheckedStats()
+    {
+        var checkedItems = FileItems.Where(f => f.IsChecked).ToList();
+        CheckedCount = checkedItems.Count;
+        long totalBytes = checkedItems.Sum(f => f.SizeBytes);
+        CheckedSizeDisplay = FileItem.FormatSize(totalBytes);
+    }
+
+    private void ResetCheckedStats()
+    {
+        CheckedCount = 0;
+        CheckedSizeDisplay = string.Empty;
+        _suppressAllCheckedChange = true;
+        IsAllChecked = false;
+        _suppressAllCheckedChange = false;
+    }
+
+    private void SyncAllCheckedState()
+    {
+        _suppressAllCheckedChange = true;
+        if (FileItems.Count == 0)
+            IsAllChecked = false;
+        else if (FileItems.All(f => f.IsChecked))
+            IsAllChecked = true;
+        else if (FileItems.All(f => !f.IsChecked))
+            IsAllChecked = false;
+        else
+            IsAllChecked = null; // 三态：部分选中
+        _suppressAllCheckedChange = false;
     }
 
     private void UpdateSelectionInfo(IList<FileItem> selected)
@@ -344,23 +459,19 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         long total = selected.Sum(f => f.SizeBytes);
-        SelectionInfo = $"已选中 {selected.Count} 个文件（{FileItem.FormatSize(total)}）";
+        SelectionInfo = $"已高亮 {selected.Count} 个文件（{FileItem.FormatSize(total)}）";
     }
 
     private void RecalcStats()
     {
-        // 重新按 GroupIndex 分组统计
         var groups = FileItems.Select(f => f.GroupIndex).Distinct().Count();
         TotalGroups = groups;
         TotalDuplicateFiles = FileItems.Count;
         long savable = FileItems.Where(f => f.Status == FileStatus.Duplicate).Sum(f => f.SizeBytes);
         TotalSavable = FileItem.FormatSize(savable);
-
-        if (FileItems.Count == 0)
-            StatusText = "所有重复文件已清理完毕 ✓";
-        else
-            StatusText = $"找到 {groups} 组重复，共 {FileItems.Count} 个文件，可释放 {TotalSavable}";
-
+        StatusText = FileItems.Count == 0
+            ? "所有重复文件已清理完毕 ✓"
+            : $"找到 {groups} 组重复，共 {FileItems.Count} 个文件，可释放 {TotalSavable}";
         OnPropertyChanged(nameof(HasResults));
     }
 }

@@ -27,10 +27,8 @@ public partial class MainWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
-            ToggleMaximize();
-        else
-            DragMove();
+        if (e.ClickCount == 2) ToggleMaximize();
+        else DragMove();
     }
 
     private void MinBtn_Click(object sender, RoutedEventArgs e)
@@ -47,7 +45,7 @@ public partial class MainWindow : Window
             ? WindowState.Normal
             : WindowState.Maximized;
 
-    // ─── ListView ─────────────────────────────────────────────────────
+    // ─── ListView SelectionChanged ─────────────────────────────────────
 
     private void FileListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -55,6 +53,13 @@ public partial class MainWindow : Window
             .OfType<FileItem>()
             .ToList();
         _vm.OnSelectionChanged(selected);
+    }
+
+    // ─── CheckBox Changed ─────────────────────────────────────────────
+
+    private void FileItem_CheckChanged(object sender, RoutedEventArgs e)
+    {
+        _vm.OnFileItemCheckChanged();
     }
 
     // ─── Column Header Sort ───────────────────────────────────────────
@@ -77,7 +82,6 @@ public partial class MainWindow : Window
     {
         foreach (var item in FileListView.SelectedItems.OfType<FileItem>().ToList())
             item.Status = FileStatus.Keep;
-        // 刷新选中信息
         _vm.OnSelectionChanged(FileListView.SelectedItems.OfType<FileItem>().ToList());
     }
 
@@ -108,8 +112,6 @@ public partial class MainWindow : Window
     {
         var dialog = new DeleteProgressDialog(this, e.FilePaths, e.FileItems);
         dialog.ShowDialog();
-
-        // 删除完成，从列表移除成功项
         if (dialog.DeletedItems.Count > 0)
             _vm.OnDeleteCompleted(dialog.DeletedItems);
     }

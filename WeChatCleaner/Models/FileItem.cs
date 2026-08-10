@@ -35,9 +35,9 @@ public partial class FileItem : ObservableObject
     [ObservableProperty]
     private FileStatus _status;
 
-    /// <summary>是否在 UI 上被勾选（用于选择统计）</summary>
+    /// <summary>是否被 Checkbox 勾选（用于删除操作）</summary>
     [ObservableProperty]
-    private bool _isSelected;
+    private bool _isChecked;
 
     // ─── 计算属性 ───────────────────────────────────────────
 

@@ -8,7 +8,9 @@
         MinWidth="900" MinHeight="600"
         Width="1200" Height="780"
         WindowStartupLocation="CenterScreen"
-        Icon="/Resources/icon.ico">
+        Icon="/Resources/icon.ico"
+        WindowStyle="None"
+        ResizeMode="CanResizeWithGrip">
 
     <Window.Resources>
         <ResourceDictionary>
@@ -103,6 +105,8 @@
                 <RowDefinition Height="12"/>
                 <RowDefinition Height="Auto"/>  <!-- Stats Bar -->
                 <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>  <!-- File Type Filter Bar -->
+                <RowDefinition Height="8"/>
                 <RowDefinition Height="*"/>     <!-- File List -->
                 <RowDefinition Height="12"/>
                 <RowDefinition Height="Auto"/>  <!-- Bottom Bar -->
@@ -228,8 +232,85 @@
                 </Grid>
             </Border>
 
-            <!-- ── 文件列表 ────────────────────────────────────── -->
-            <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="0">
+            <!-- ── 文件类型过滤栏 ───────────────────────────────── -->
+            <Border Grid.Row="4"
+                    Style="{StaticResource CardBorderStyle}"
+                    Padding="14,8"
+                    Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="按类型选择："
+                               FontFamily="{StaticResource AppFont}"
+                               FontSize="12" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" Margin="0,0,12,0"/>
+
+                    <!-- 文件类型 Tag 按钮列表 -->
+                    <ItemsControl Grid.Column="1"
+                                  x:Name="FileTypePanel"
+                                  ItemsSource="{Binding FileTypeFilters}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="TagBorder"
+                                        Background="{StaticResource BgCardBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Margin="3,2"
+                                        Padding="8,3"
+                                        Cursor="Hand">
+                                    <Border.InputBindings>
+                                        <MouseBinding MouseAction="LeftClick"
+                                                      Command="{Binding DataContext.SelectByFileTypeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      CommandParameter="{Binding}"/>
+                                    </Border.InputBindings>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Extension}"
+                                                   FontFamily="{StaticResource AppFont}"
+                                                   FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource AccentBrush}"/>
+                                        <TextBlock Text=" "
+                                                   FontSize="11"/>
+                                        <TextBlock Text="{Binding Count}"
+                                                   FontFamily="{StaticResource AppFont}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- 右侧快捷操作 -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="全勾选"
+                                Style="{StaticResource OutlineButtonStyle}"
+                                Command="{Binding CheckAllCommand}"
+                                Margin="4,0" Padding="8,4" FontSize="11"/>
+                        <Button Content="全取消"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding UncheckAllCommand}"
+                                Margin="4,0" Padding="8,4" FontSize="11"/>
+                        <Button Content="仅勾选重复"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding CheckDuplicatesOnlyCommand}"
+                                Margin="4,0" Padding="8,4" FontSize="11"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="6" Style="{StaticResource CardBorderStyle}" Padding="0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -244,7 +325,7 @@
                         <TextBlock FontFamily="{StaticResource AppFont}"
                                    FontSize="12" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextSecondaryBrush}"
-                                   Text="重复文件列表  ·  🟢 保留  🔴 重复（建议清理）"/>
+                                   Text="重复文件列表  ·  ☑ 勾选要清理的文件  ·  🟢 保留  🔴 重复（建议清理）"/>
                     </Border>
 
                     <!-- 空状态提示 -->
@@ -306,6 +387,26 @@
 
                         <ListView.View>
                             <GridView ColumnHeaderContainerStyle="{StaticResource ModernColumnHeaderStyle}">
+
+                                <!-- ☑ 勾选列 -->
+                                <GridViewColumn Width="44">
+                                    <GridViewColumn.Header>
+                                        <CheckBox x:Name="CheckAllHeader"
+                                                  IsChecked="{Binding IsAllChecked, Mode=TwoWay}"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Center"
+                                                  Foreground="{StaticResource TextSecondaryBrush}"
+                                                  ToolTip="全选/全取消"/>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      HorizontalAlignment="Center"
+                                                      Checked="FileItem_CheckChanged"
+                                                      Unchecked="FileItem_CheckChanged"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
 
                                 <!-- 序号 -->
                                 <GridViewColumn Width="60"
@@ -420,7 +521,7 @@
             </Border>
 
             <!-- ── 底部操作栏 ──────────────────────────────────── -->
-            <Border Grid.Row="6" Style="{StaticResource CardBorderStyle}" Padding="16,12">
+            <Border Grid.Row="8" Style="{StaticResource CardBorderStyle}" Padding="16,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -478,13 +579,18 @@
                             <TextBlock Text=" · "
                                        Foreground="{StaticResource TextMutedBrush}"
                                        FontSize="12"
-                                       Visibility="{Binding HasSelectionInfo, Converter={StaticResource BoolToVis}}"
+                                       Visibility="{Binding HasCheckedInfo, Converter={StaticResource BoolToVis}}"
                                        VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding SelectionInfo}"
-                                       FontFamily="{StaticResource AppFont}"
+                            <TextBlock FontFamily="{StaticResource AppFont}"
                                        FontSize="12" FontWeight="SemiBold"
                                        Foreground="{StaticResource AccentBrush}"
-                                       VerticalAlignment="Center"/>
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding HasCheckedInfo, Converter={StaticResource BoolToVis}}">
+                                <Run Text="☑ 已勾选 "/>
+                                <Run Text="{Binding CheckedCount}" Foreground="{StaticResource WarningBrush}"/>
+                                <Run Text=" 个文件 · "/>
+                                <Run Text="{Binding CheckedSizeDisplay}" Foreground="{StaticResource DangerBrush}"/>
+                            </TextBlock>
                         </StackPanel>
                     </StackPanel>
 
@@ -499,7 +605,7 @@
                                 Content="🗑️  移至回收站"
                                 Style="{StaticResource DangerButtonStyle}"
                                 Width="130"
-                                IsEnabled="{Binding HasResults}"
+                                IsEnabled="{Binding HasCheckedItems}"
                                 Click="DeleteBtn_Click"/>
                     </StackPanel>
                 </Grid>
