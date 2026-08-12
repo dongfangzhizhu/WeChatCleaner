@@ -1,16 +1,21 @@
 using System.ComponentModel;
+using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using WeChatCleaner.Models;
 using WeChatCleaner.ViewModels;
 using WeChatCleaner.Views;
+using WeChatCleaner.Services;
 
 namespace WeChatCleaner;
 
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly UpdateService _updateService = new();
+    private bool _updateChecked;
 
     public MainWindow()
     {
@@ -21,6 +26,40 @@ public partial class MainWindow : Window
         // 订阅 ViewModel 事件
         _vm.SelectAllDuplicatesRequested += OnSelectAllDuplicatesRequested;
         _vm.DeleteProgressRequested += OnDeleteProgressRequested;
+    }
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_updateChecked) return;
+        _updateChecked = true;
+        var result = await _updateService.CheckAsync();
+        if (!result.IsNewVersion || result.Manifest is null) return;
+
+        var choice = MessageBox.Show(
+            $"发现新版本 {result.Manifest.Version}，是否立即下载并升级？\n\n升级过程中程序会自动重启。",
+            "发现新版本", MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (choice != MessageBoxResult.Yes) return;
+
+        try
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            var payload = await _updateService.DownloadAndPrepareAsync(result.Manifest);
+            var updater = UpdateService.CreateUpdater(payload);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(updater),
+                ArgumentList = { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", updater }
+            });
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException)
+        {
+            MessageBox.Show($"更新失败，当前版本未改变。\n{ex.Message}", "更新失败",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { Mouse.OverrideCursor = null; }
     }
 
     // ─── Title Bar ────────────────────────────────────────────────────

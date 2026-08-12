@@ -42,13 +42,19 @@ public class FileOperationService
 
                 try
                 {
+                    var attributes = File.GetAttributes(filePath);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+                        (attributes & FileAttributes.Directory) != 0)
+                    {
+                        throw new IOException("目标不是普通文件，已拒绝操作。");
+                    }
                     FileSystem.DeleteFile(
                         filePath,
                         UIOption.OnlyErrorDialogs,
                         RecycleOption.SendToRecycleBin);
                     ok = true;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
                 {
                     errorMsg = $"{Path.GetFileName(filePath)}: {ex.Message}";
                 }
@@ -83,16 +89,20 @@ public class FileOperationService
             // 文件不存在，尝试打开目录
             var dir = Path.GetDirectoryName(filePath);
             if (dir != null && Directory.Exists(dir))
-                Process.Start("explorer.exe", dir);
+                Process.Start(new ProcessStartInfo("explorer.exe")
+                {
+                    UseShellExecute = true,
+                    ArgumentList = { dir }
+                });
             return;
         }
 
-        // explorer /select,"path" 会打开文件夹并选中该文件
+        // 使用 ArgumentList 避免手工拼接 explorer 参数。
         Process.Start(new ProcessStartInfo
         {
             FileName = "explorer.exe",
-            Arguments = $"/select,\"{filePath}\"",
-            UseShellExecute = true
+            UseShellExecute = true,
+            ArgumentList = { $"/select,\"{filePath}\"" }
         });
     }
 }

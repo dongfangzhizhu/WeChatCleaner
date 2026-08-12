@@ -10,6 +10,7 @@
         Width="1200" Height="780"
         WindowStartupLocation="CenterScreen"
         Icon="/Resources/icon.ico"
+        Loaded="Window_Loaded"
         WindowStyle="None"
         ResizeMode="CanResizeWithGrip">
 
